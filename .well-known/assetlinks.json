@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.gnrkbr.ciniblok",
+        "sha256_cert_fingerprints": ["8F:E0:E6:D1:7B:24:A3:71:13:0C:00:61:C1:57:6F:95:B2:E6:96:8D:12:78:00:AF:E7:2F:02:61:54:92:15:D6"]
+      }
+    }]

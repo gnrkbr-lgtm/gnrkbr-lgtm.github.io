@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Çini Blok</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#10315c">
+<meta name="claude:search" content="Türk çini renklerinde bir blok patlatma bulmacası. Parçalar 8x8 tahtaya sürüklenir; dolan satır ve sütunlar patlar.">
+<style>
+:root{--bg:#eef3f4;--ink:#10315c;--cell:#d5e1e6;--board:#10315c;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1b30;--ink:#e8f0f2;--cell:#1d3354;--board:#060f1e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0d1b30;--ink:#e8f0f2;--cell:#1d3354;--board:#060f1e;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Georgia,serif;user-select:none;-webkit-user-select:none}
+main{max-width:420px;margin:auto;padding:16px}
+header{display:flex;justify-content:space-between;align-items:baseline}
+h1{font-size:1.7rem;margin:0}
+#board{display:grid;grid-template-columns:repeat(8,1fr);gap:3px;background:var(--board);padding:6px;border-radius:8px;margin:14px 0;touch-action:none}
+.c{aspect-ratio:1;background:var(--cell);border-radius:3px}
+.f{background:radial-gradient(circle,#fff 0 12%,transparent 14%),conic-gradient(from 45deg,var(--t),#0004,var(--t),#0004,var(--t)),var(--t)}
+.g{opacity:.45}
+#tray{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.p{height:110px;display:grid;place-content:center;gap:2px;border:2px solid transparent;border-radius:8px;background:none;touch-action:none;cursor:grab;padding:0}
+.p.s{border-color:var(--ink)}
+.p i{width:18px;height:18px;border-radius:2px}
+#msg{text-align:center;min-height:1.4em}
+#again{display:block;margin:auto;font:inherit;padding:10px 20px;border:0;border-radius:6px;background:#b8322a;color:#fff}
+.w{filter:brightness(1.6);box-shadow:0 0 8px 2px #ffe9a0}
+#fly{position:fixed;pointer-events:none;display:grid;gap:3px;z-index:5;filter:drop-shadow(0 10px 8px #0007)}
+.sp{position:fixed;pointer-events:none;border-radius:3px;z-index:6;animation:sp .6s ease-out forwards}
+@keyframes sp{0%{box-shadow:0 0 18px 8px #fff;filter:brightness(2.5)}100%{transform:translate(var(--x),var(--y)) rotate(200deg) scale(0)}}
+@media (prefers-reduced-motion:reduce){.sp{display:none}}
+</style></head><body><main>
+<header><h1>Çini Blok</h1><div>Puan <b id="sc">0</b>, rekor <b id="hi">0</b></div></header>
+<div id="board"></div><div id="tray"></div>
+<p id="msg" aria-live="polite"></p><button id="again">Yeni oyun</button>
+</main><script>
+const $=id=>document.getElementById(id),N=8;
+const S=["0","01","012","0123","01234","0,0","0,0,0","0,0,0,0","01,01","012,012,012","0,01","01,0","01,1","1,01","012,1","1,012","01,12","12,01","0,0,01","012,0"].map(s=>s.split(",").flatMap((r,y)=>[...r].map(x=>[+x,y])));
+const C=["#1f6fb2","#138a8a","#b8322a","#2e7d4f","#c98a12"];
+let g,ps,score,sel=null,drag=false,hi=0;
+try{hi=+localStorage.getItem("hi")||0}catch(e){}
+const cells=[...Array(64)].map(()=>{const d=document.createElement("div");$("board").append(d);return d});
+const rnd=a=>a[Math.random()*a.length|0];
+const fits=(s,x,y)=>s.every(([a,b])=>x+a>=0&&x+a<N&&y+b>=0&&y+b<N&&!g[(y+b)*N+x+a]);
+const can=p=>g.some((_,i)=>fits(p.s,i%N,i/N|0));
+function draw(ghost){
+ cells.forEach((d,i)=>{d.className=g[i]?"c f":"c";d.style.setProperty("--t",g[i]||"")});
+ if(ghost)ghost.s.forEach(([a,b])=>{const d=cells[(ghost.y+b)*N+ghost.x+a];d.className="c f g";d.style.setProperty("--t",ghost.col)});
+ if(ghost){const t=g.slice();ghost.s.forEach(([a,b])=>t[(ghost.y+b)*N+ghost.x+a]=1);full(t).flat().forEach(k=>cells[k].classList.add("w"))}
+ $("sc").textContent=score;$("hi").textContent=hi;
+}
+const full=t=>{const out=[];for(let i=0;i<N;i++){const r=[...Array(N)].map((_,j)=>i*N+j),c=[...Array(N)].map((_,j)=>j*N+i);[r,c].forEach(l=>{if(l.every(k=>t[k]))out.push(l)})}return out};
+const buzz=v=>{try{navigator.vibrate&&navigator.vibrate(v)}catch(e){}};
+let ac,last="",fly=null;
+function beep(f,t=0,d=.08){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();const o=ac.createOscillator(),v=ac.createGain(),s=ac.currentTime+t;o.type="triangle";o.frequency.value=f;v.gain.setValueAtTime(.12,s);v.gain.exponentialRampToValueAtTime(.001,s+d);o.connect(v).connect(ac.destination);o.start(s);o.stop(s+d)}catch(e){}}
+function move(e){
+ const p=ps[sel],u=$("board").getBoundingClientRect().width/N-3,w=Math.max(...p.s.map(c=>c[0]))+1,h=Math.max(...p.s.map(c=>c[1]))+1;
+ if(!fly){fly=document.createElement("div");fly.id="fly";fly.style.gridTemplateColumns=`repeat(${w},${u}px)`;fly.style.gridAutoRows=u+"px";p.s.forEach(([x,y])=>{const i=document.createElement("i");i.className="f";i.style.cssText=`--t:${p.col};border-radius:3px;grid-area:${y+1}/${x+1}`;fly.append(i)});document.body.append(fly)}
+ fly.style.left=e.clientX-w*(u+3)/2+"px";fly.style.top=e.clientY-lift(e)-h*(u+3)/2+"px";
+ const m=at(e,lift(e)),key=m?m.x+","+m.y:"";
+ if(key&&key!==last){buzz(8);beep(500,0,.03)}
+ last=key;draw(m);
+}
+const drop=()=>{if(fly)fly.remove();fly=null;last=""};
+function tray(){
+ $("tray").innerHTML="";
+ ps.forEach((p,i)=>{
+  const b=document.createElement("button");b.className="p"+(sel===i?" s":"");b.setAttribute("aria-label","Parça "+(i+1));
+  if(p){b.style.gridTemplateColumns=`repeat(${Math.max(...p.s.map(c=>c[0]))+1},18px)`;
+   p.s.forEach(([x,y])=>{const e=document.createElement("i");e.className="f";e.style.cssText=`--t:${p.col};grid-area:${y+1}/${x+1}`;b.append(e)});
+   b.onpointerdown=e=>{e.preventDefault();b.releasePointerCapture(e.pointerId);sel=i;drag=true;[...$("tray").children].forEach((c,j)=>c.classList.toggle("s",j===i))};
+   b.onclick=e=>{if(!e.detail){sel=i;tray()}};
+  }
+  $("tray").append(b);
+ });
+}
+function at(e,lift){
+ const p=ps[sel],r=$("board").getBoundingClientRect(),u=r.width/N;
+ const w=Math.max(...p.s.map(c=>c[0]))+1,h=Math.max(...p.s.map(c=>c[1]))+1;
+ const x=Math.round((e.clientX-r.left)/u-w/2),y=Math.round((e.clientY-lift-r.top)/u-h/2);
+ return fits(p.s,x,y)?{...p,x,y}:null;
+}
+function place(m){
+ m.s.forEach(([a,b])=>g[(m.y+b)*N+m.x+a]=m.col);score+=m.s.length;
+ const lines=full(g);
+ buzz(lines.length?[40,30,80]:25);beep(220,0,.1);
+ new Set(lines.flat()).forEach(k=>{const r=cells[k].getBoundingClientRect();for(let n=0;n<4;n++){const s=document.createElement("span");s.className="sp";s.style.cssText=`left:${r.left+(n%2)*r.width/2}px;top:${r.top+(n>>1)*r.height/2}px;width:${r.width/2}px;height:${r.height/2}px;background:${n%3?g[k]:"#ffe9a0"};--x:${Math.random()*90-45}px;--y:${Math.random()*90-45}px`;document.body.append(s);setTimeout(()=>s.remove(),600)}});
+ if(lines.length)[660,880,1100,1320].forEach((f,i)=>beep(f,i*.07,.18));
+ lines.flat().forEach(k=>g[k]=0);score+=lines.length*lines.length*10;
+ $("msg").textContent=lines.length>1?lines.length+" sıra birden patladı!":"";
+ ps[sel]=null;sel=null;
+ if(ps.every(p=>!p))deal();
+ if(score>hi){hi=score;try{localStorage.setItem("hi",hi)}catch(e){}}
+ if(!ps.some(p=>p&&can(p)))$("msg").textContent="Oyun bitti. Yer kalmadı.";
+ draw();tray();
+}
+const deal=()=>ps=[0,1,2].map(()=>({s:rnd(S),col:rnd(C)}));
+const lift=e=>e.pointerType==="touch"?70:0;
+addEventListener("pointermove",e=>{if(drag)move(e)});
+addEventListener("pointerup",e=>{
+ const onBoard=$("board").contains(document.elementFromPoint(e.clientX,e.clientY));
+ const onTray=$("tray").contains(document.elementFromPoint(e.clientX,e.clientY));
+ if(sel!==null&&!onTray&&(drag||onBoard)){const m=at(e,drag?lift(e):0);if(m)place(m);else draw()}
+ drag=false;drop();
+});
+addEventListener("pointercancel",()=>{drag=false;drop();draw()});
+function start(){g=Array(64).fill(0);score=0;sel=null;$("msg").textContent="Parçayı tahtaya sürükleyin.";deal();draw();tray()}
+$("again").onclick=start;start();
+</script><script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js")</script>
+</body></html>
